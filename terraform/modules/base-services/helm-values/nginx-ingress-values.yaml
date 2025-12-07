@@ -1,0 +1,69 @@
+controller:
+  name: controller
+  image:
+    repository: registry.k8s.io/ingress-nginx/controller
+    tag: "v1.9.4"
+  
+  replicaCount: 2
+  
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  
+  service:
+    type: LoadBalancer
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+      service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+  
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false  # Disable until Prometheus CRDs are ready - can enable later
+      namespace: base-services
+  
+  admissionWebhooks:
+    enabled: false  # Disable to avoid hook timeouts - can enable later
+    patch:
+      enabled: false  # Disable to avoid hook timeouts
+      image:
+        repository: registry.k8s.io/ingress-nginx/kube-webhook-certgen
+        tag: "v20231011-8b53cabe0"
+  
+  podSecurityPolicy:
+    enabled: false
+  
+  nodeSelector:
+    kubernetes.io/os: linux
+  
+  tolerations: []
+  
+  affinity: {}
+
+defaultBackend:
+  enabled: true
+  image:
+    repository: k8s.gcr.io/defaultbackend-amd64
+    tag: "1.5"
+  resources:
+    requests:
+      cpu: 10m
+      memory: 20Mi
+    limits:
+      cpu: 20m
+      memory: 40Mi
+
+rbac:
+  create: true
+
+serviceAccount:
+  create: true
+  name: ""
+
+podSecurityPolicy:
+  enabled: false
+

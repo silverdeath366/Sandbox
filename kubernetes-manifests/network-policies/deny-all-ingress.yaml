@@ -1,0 +1,42 @@
+# Network Policy: Deny all ingress except from ingress controller
+# This enforces namespace isolation by default
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress
+  namespace: base-services
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  ingress:
+  # Allow ingress from NGINX Ingress Controller
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: base-services
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: ingress-nginx
+          app.kubernetes.io/component: controller
+    ports:
+    - protocol: TCP
+      port: 80
+    - protocol: TCP
+      port: 443
+  # Allow ingress from same namespace (for service-to-service communication)
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: base-services
+    ports:
+    - protocol: TCP
+  # Allow ingress from kube-system (for system components)
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: TCP
+

@@ -1,0 +1,24 @@
+# EBS CSI Driver Helm Values
+# Configured for IRSA (IAM Roles for Service Accounts)
+
+controller:
+  serviceAccount:
+    create: false  # Service account is created by Terraform with IAM role annotation
+    name: ebs-csi-controller-sa
+    # IAM role annotation is managed by Terraform kubernetes_service_account resource
+
+  # Resource limits
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# Storage class configuration
+# Note: We manage gp2-immediate StorageClass separately via Terraform kubectl_manifest
+# to ensure proper dependencies. Disable default storage class creation here.
+storageClasses: []
+
+

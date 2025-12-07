@@ -1,0 +1,17 @@
+apiVersion: karpenter.k8s.aws/v1beta1
+kind: EC2NodeClass
+metadata:
+  name: default
+spec:
+  amiFamily: AL2
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: devops-sandbox-cluster  # Update with your cluster name
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: devops-sandbox-cluster  # Update with your cluster name
+  instanceStorePolicy: NVME
+  userData: |
+    #!/bin/bash
+    /etc/eks/bootstrap.sh devops-sandbox-cluster  # Update with your cluster name
+

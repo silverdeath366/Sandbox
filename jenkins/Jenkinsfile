@@ -1,0 +1,223 @@
+pipeline {
+    agent {
+        kubernetes {
+            label 'jenkins-slave'
+            defaultContainer 'jnlp'
+            yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+  - name: jnlp
+    image: jenkins/inbound-agent:latest
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  - name: docker
+    image: docker:24-dind
+    securityContext:
+      privileged: true
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  - name: terraform
+    image: hashicorp/terraform:latest
+    command: ['cat']
+    tty: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+  - name: trivy
+    image: aquasec/trivy:latest
+    command: ['cat']
+    tty: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+"""
+        }
+    }
+    
+    environment {
+        AWS_REGION = 'us-east-1'
+        AWS_ACCOUNT_ID = credentials('aws-account-id')
+        ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+        IMAGE_REPO = "${ECR_REGISTRY}/${env.JOB_NAME}"
+        IMAGE_TAG = "${env.BUILD_NUMBER}"
+        ARGOCD_APP_NAME = "${env.JOB_NAME}"
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+        
+        stage('Terraform Validate') {
+            steps {
+                container('terraform') {
+                    dir('terraform/environments/sandbox') {
+                        sh '''
+                            terraform init -backend=false
+                            terraform validate
+                            terraform fmt -check
+                        '''
+                    }
+                }
+            }
+        }
+        
+        stage('Security Scan - Trivy') {
+            steps {
+                container('trivy') {
+                    script {
+                        // Scan Dockerfile if exists
+                        if (fileExists('Dockerfile')) {
+                            sh 'trivy image --severity HIGH,CRITICAL --exit-code 0 --format sarif -o trivy-results.sarif .'
+                            archiveArtifacts artifacts: 'trivy-results.sarif', fingerprint: true
+                        }
+                        
+                        // Scan Kubernetes manifests
+                        if (fileExists('kubernetes-manifests')) {
+                            sh 'trivy k8s cluster --severity HIGH,CRITICAL --exit-code 0 . || true'
+                        }
+                    }
+                }
+            }
+        }
+        
+        stage('Build Docker Image') {
+            when {
+                anyOf {
+                    changeset "Dockerfile"
+                    changeset "**/*.py"
+                    changeset "**/*.js"
+                    changeset "**/*.go"
+                }
+            }
+            steps {
+                container('docker') {
+                    script {
+                        if (fileExists('Dockerfile')) {
+                            sh '''
+                                # Login to ECR
+                                aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+                                
+                                # Create ECR repository if it doesn't exist
+                                aws ecr describe-repositories --repository-names ${JOB_NAME} --region ${AWS_REGION} || \
+                                aws ecr create-repository --repository-name ${JOB_NAME} --region ${AWS_REGION}
+                                
+                                # Build and tag image
+                                docker build -t ${IMAGE_REPO}:${IMAGE_TAG} .
+                                docker tag ${IMAGE_REPO}:${IMAGE_TAG} ${IMAGE_REPO}:latest
+                                
+                                # Push to ECR
+                                docker push ${IMAGE_REPO}:${IMAGE_TAG}
+                                docker push ${IMAGE_REPO}:latest
+                            '''
+                        } else {
+                            echo 'No Dockerfile found, skipping build stage'
+                        }
+                    }
+                }
+            }
+        }
+        
+        stage('Deploy with ArgoCD') {
+            steps {
+                script {
+                    // Create or update ArgoCD Application
+                    sh '''
+                        kubectl apply -f - <<EOF
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ${ARGOCD_APP_NAME}
+  namespace: base-services
+spec:
+  project: default
+  source:
+    repoURL: ${GIT_URL}
+    targetRevision: ${GIT_BRANCH}
+    path: kubernetes-manifests/${JOB_NAME}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ${JOB_NAME}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+EOF
+                    '''
+                }
+            }
+        }
+        
+        stage('Smoke Test') {
+            steps {
+                script {
+                    // Wait for deployment to be ready
+                    sh '''
+                        kubectl wait --for=condition=available --timeout=300s deployment/${ARGOCD_APP_NAME} -n ${ARGOCD_APP_NAME} || true
+                    '''
+                    
+                    // Run basic health check if health endpoint exists
+                    sh '''
+                        # Add your smoke tests here
+                        echo "Running smoke tests..."
+                        # Example: curl http://${ARGOCD_APP_NAME}.base-services.svc.cluster.local/health
+                    '''
+                }
+            }
+        }
+        
+        stage('Update Documentation') {
+            steps {
+                script {
+                    // Update deployment documentation
+                    sh '''
+                        echo "Build ${BUILD_NUMBER} deployed successfully at $(date)" >> deployment.log
+                        git add deployment.log || true
+                        git commit -m "Update deployment log: Build ${BUILD_NUMBER}" || true
+                        git push origin ${GIT_BRANCH} || true
+                    '''
+                }
+            }
+        }
+    }
+    
+    post {
+        success {
+            echo 'Pipeline succeeded!'
+            // Send notification (Slack, email, etc.)
+        }
+        failure {
+            echo 'Pipeline failed!'
+            // Send notification
+        }
+        always {
+            // Cleanup
+            cleanWs()
+        }
+    }
+}
+

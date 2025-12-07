@@ -1,0 +1,26 @@
+# Copy this file to terraform.tfvars and update with your values
+
+aws_region   = "us-east-1"
+owner_name   = "yourname"
+
+# VPC Configuration
+vpc_cidr          = "10.0.0.0/16"
+public_subnet_cidr  = "10.0.1.0/24"
+private_subnet_cidr = "10.0.2.0/24"
+
+# EKS Configuration
+kubernetes_version = "1.28"
+node_instance_types = ["t3.medium"]
+node_desired_size  = 1
+node_min_size      = 1
+node_max_size      = 3
+node_disk_size     = 20
+
+# Billing Alerts
+alert_emails = ["your-email@example.com"]
+
+# Additional Tags
+additional_tags = {
+  ManagedBy = "Terraform"
+}
+

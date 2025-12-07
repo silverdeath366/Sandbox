@@ -1,0 +1,13 @@
+# Bootstrap Configuration
+# Copy this to terraform.tfvars and fill in your details
+
+aws_region = "us-east-1"
+owner_name = "yourname"
+
+state_bucket_name = "devops-tfstate"
+state_lock_table_name = "devops-tfstate-lock"
+
+additional_tags = {
+  ManagedBy = "Terraform"
+}
+
